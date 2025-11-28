@@ -1,7 +1,12 @@
 from fastapi import FastAPI, Request, Response
 import xml.etree.ElementTree as ET
+from cryptography.fernet import Fernet #Precisamos disso agora para abrir o pacote
 
 app = FastAPI()#instancia da classe fastapi
+
+#Configuração da chave para descriptografar o pacote recebido
+CHAVE = b'gQjWMxR1yO4Y4q3GZ7jK8L9mN0pQ5sT2uV3wX6zA8Bc='
+cipher = Fernet(CHAVE)
 
 #Simulação de banco de dados em memória, memoria sem persistencia
 BANCO = {}
@@ -9,19 +14,27 @@ BANCO = {}
 #Endpoint único, já que sistemas legados utilizavam apenas um post por exemplo
 @app.post("/legado")
 async def legado(request: Request):
-    #Lê o corpo da requisição puramente como bytes XML
-    body_bytes = await request.body()
+    #Lê o corpo criptografado
+    body_encrypted = await request.body()
+    
+    try:
+        #Descriptografa o pacote inteiro para obter o XML original
+        xml_decrypted = cipher.decrypt(body_encrypted).decode()
+        root = ET.fromstring(xml_decrypted)
+    except:
+        return Response("<erro>Falha na descriptografia</erro>", media_type="application/xml")
     
     #Processa e descobre qual ação tomar baseado na TAG do XML
-    root = ET.fromstring(body_bytes.decode())
     acao = root.tag
     
     #CADASTRO de cliente
     if acao == 'cadastro':
         id_c = root.find('id').text
         nome = root.find('nome').text
-        #Recebe o CPF já criptografado pelo Middleware e salva assim para maior segurança
-        cpf_secret = root.find('cpf').text
+        cpf_limpo = root.find('cpf').text 
+        
+        #Criptografa o CPF novamente APENAS para salvar no banco (segurança em repouso)
+        cpf_secret = cipher.encrypt(cpf_limpo.encode()).decode()
         
         BANCO[id_c] = {'nome': nome, 'cpf': cpf_secret}
         
@@ -35,7 +48,7 @@ async def legado(request: Request):
         cliente = BANCO.get(id_c)
         
         if cliente:
-            #Retorna os dados em XML (mantendo o CPF criptografado)
+            #Retorna os dados em XML (mantendo o CPF criptografado que veio do banco)
             xml_resp = f"<cliente><id>{id_c}</id><nome>{cliente['nome']}</nome><cpf>{cliente['cpf']}</cpf></cliente>"
         else:
             xml_resp = "<erro>Cliente nao existe</erro>"

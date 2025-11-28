@@ -3,6 +3,7 @@ import xml.etree.ElementTree as ET
 from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel
 from cryptography.fernet import Fernet
+
 #aqui estamos instanciando a classe fastapi, o gerente do nosso projeto
 app = FastAPI(title="Middleware Web Service", description="API REST para o Cliente")
 
@@ -34,21 +35,21 @@ class ClienteInput(BaseModel):
 #Nossos endpoints
 @app.post("/api/clientes", dependencies=[Depends(verificar_auth)])
 def criar_cliente(cliente: ClienteInput):
-    #Criptografamos o CPF (dado sensível)
-    cpf_safe = encriptar(cliente.cpf)
-    
-    #Transformamos o JSON recebido em XML para o legado
-    xml_envio = f"""
+    #Transformamos o JSON recebido em XML para o legado (Dados ainda limpos aqui)
+    xml_raw = f"""
     <cadastro>
         <id>{cliente.id}</id>
         <nome>{cliente.nome}</nome>
-        <cpf>{cpf_safe}</cpf>
+        <cpf>{cliente.cpf}</cpf>
     </cadastro>
     """
+
+    #Criptografamos TODO o XML (Túnel seguro) antes de enviar
+    xml_encrypted = encriptar(xml_raw)
     
-    #Envia XML para a porta 5001 (Sistema Legado)
+    #Envia pacote criptografado para a porta 5001 (Sistema Legado)
     try:
-        resp = requests.post("http://127.0.0.1:5001/legado", data=xml_envio)
+        resp = requests.post("http://127.0.0.1:5001/legado", data=xml_encrypted)
     except:
         raise HTTPException(status_code=502, detail="Erro ao conectar no Sistema Legado")
         
@@ -59,15 +60,18 @@ def criar_cliente(cliente: ClienteInput):
 @app.get("/api/clientes/{id_cliente}", dependencies=[Depends(verificar_auth)])
 def consultar_cliente(id_cliente: str):
     #Monta XML de consulta
-    xml_envio = f"""
+    xml_raw = f"""
     <consulta>
         <id>{id_cliente}</id>
     </consulta>
     """
     
-    #Envia p xml gerado para o legado
+    #Criptografa o XML inteiro da consulta também
+    xml_encrypted = encriptar(xml_raw)
+    
+    #Envia o xml criptografado para o legado
     try:
-        resp = requests.post("http://127.0.0.1:5001/legado", data=xml_envio)
+        resp = requests.post("http://127.0.0.1:5001/legado", data=xml_encrypted)
     except:
         raise HTTPException(status_code=502, detail="Erro ao conectar no Sistema Legado")
 
